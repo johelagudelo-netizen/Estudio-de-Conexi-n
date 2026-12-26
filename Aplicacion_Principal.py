@@ -79,19 +79,23 @@ def informar_error(tipo, valor, traza):
                          % (texto, tipo.__name__, RUTA_REGISTRO))
 
 
-def con_aviso(proceso):
-    """Muestra en la ventana qué se está ejecutando y, al terminar, cuánto tardó."""
+def con_aviso(proceso, oculta=False):
+    """Muestra en la ventana qué se está ejecutando y, al terminar, cuánto tardó.
+
+    oculta: PowerFactory desaparece de la pantalla mientras tanto (config_powerfactory.modo_rapido).
+    """
     def decorador(metodo):
         @functools.wraps(metodo)
         def ejecutar(self):
-            from config_powerfactory import duracion
-            self.avisar(proceso + '...')
+            import config_powerfactory
+            desaparece = oculta and config_powerfactory.ventana_visible and not config_powerfactory.MODO_SEGURO
+            self.avisar(proceso + '...' + (' PowerFactory se oculta y vuelve al terminar.' if desaparece else ''))
             texto = proceso + ': no se pudo completar'
             inicio = time.perf_counter()
-            with self.sin_clics():
+            with self.sin_clics(al_frente=desaparece):
                 try:
                     detalle = metodo(self)
-                    texto = '%s: terminado en %s' % (proceso, duracion(time.perf_counter() - inicio))
+                    texto = '%s: terminado en %s' % (proceso, config_powerfactory.duracion(time.perf_counter() - inicio))
                     if detalle:
                         texto += '. ' + detalle
                 finally:
@@ -273,13 +277,17 @@ class App:
         self.root.update_idletasks()
 
     @contextlib.contextmanager
-    def sin_clics(self):
+    def sin_clics(self, al_frente=False):
         """Las ventanas no aceptan clics mientras trabaja un proceso. Si los aceptaran quedarían en cola:
-        volver a pulsar "Construir Red" por impaciencia construiría la red dos veces."""
+        volver a pulsar "Construir Red" por impaciencia construiría la red dos veces.
+
+        al_frente: al terminar, vuelve a poner la ventana delante de PowerFactory, que al mostrarse la tapa.
+        """
         if sys.platform != 'win32':
             yield
             return
         from ctypes import windll, wintypes
+        ventana_en_uso = (self.root.focus_get() or self.root).winfo_toplevel()
 
         def habilitar(si):
             for ventana in [self.root, *self.root.winfo_children()]:
@@ -293,6 +301,9 @@ class App:
             try:
                 self.root.update()      # saca de la cola los clics hechos mientras tanto
                 habilitar(True)
+                if al_frente:
+                    ventana_en_uso.lift()
+                    ventana_en_uso.focus_force()
             except tk.TclError:
                 pass                    # se cerró el programa
 
@@ -329,7 +340,7 @@ class App:
         else:
             messagebox.showinfo('Proyecto Activo', ' Active un proyecto para crear la Red')
 
-    @con_aviso('Construir red')
+    @con_aviso('Construir red', oculta=True)
     def Construir_Red(self):
         import config_powerfactory
         Etapas=config_powerfactory.Etapas()
@@ -925,7 +936,7 @@ class App:
         import Caracteristicas_Tiempo_2
         Caracteristicas_Tiempo_2.Funcion(self.Nombre_Fichero)
 
-    @con_aviso('Asignar características')
+    @con_aviso('Asignar características', oculta=True)
     def GButton_17_command(self):
         print("Caracteristicas")
         import config_powerfactory
@@ -965,7 +976,7 @@ class App:
                 refObj = Carga_pf.CreateObject('ChaRef','qlini')
                 refObj.typ_id = Cha_Reactiva  
     
-    @con_aviso('Asignar zona')
+    @con_aviso('Asignar zona', oculta=True)
     def GButton_18_command(self):
         print("Zonas")
         import Zonas
@@ -1395,7 +1406,7 @@ class App:
         print('Hola Mundo')
 
 
-    @con_aviso('Evaluar corto')
+    @con_aviso('Evaluar corto', oculta=True)
     def GButton_6_command_p(self):
         Barra_MT_OR=self.entry_Barra_OR_MT_p.get()
         Barra_BT_PGF=self.entry_Barra_PGF_BT_p.get()
