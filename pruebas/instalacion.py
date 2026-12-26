@@ -1,7 +1,9 @@
 from prueba import *
 from PIL import ImageGrab
-aviso('Final de construir_exe.bat', open('bat.txt', encoding='utf-8', errors='replace').read()[-900:])
-inst = os.path.join(RAIZ, 'dist', 'Instalar_AplicativoEDC.exe')
+if len(sys.argv) > 1: inst = os.path.abspath(sys.argv[1])       # el archivo definitivo, descargado de GitHub
+else:
+    aviso('Final de construir_exe.bat', open('bat.txt', encoding='utf-8', errors='replace').read()[-900:])
+    inst = os.path.join(RAIZ, 'dist', 'Instalar_AplicativoEDC.exe')
 if not os.path.exists(inst): aviso('Instalador', 'NO SE GENERÓ'); sys.exit(1)
 p = subprocess.Popen([inst]); time.sleep(5); ImageGrab.grab().save(os.path.join(SAL, 'instalador.png')); subprocess.run(['taskkill', '/F', '/T', '/PID', str(p.pid)], capture_output=True); time.sleep(1)
 prog = os.path.join(os.environ['LOCALAPPDATA'], 'Programs', 'AplicativoEDC'); exe = os.path.join(prog, 'AplicativoEDC.exe')

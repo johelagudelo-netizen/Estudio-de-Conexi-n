@@ -2,97 +2,39 @@ name: Prueba completa en Windows (temporal)
 on: push
 permissions:
   contents: write
+  actions: read
 env:
   PYTHONUTF8: 1
 jobs:
-  ventana:
+  definitivo:
     if: github.actor != 'github-actions[bot]'
     runs-on: windows-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-python@v6
-        with: {python-version: '3.11', cache: pip}
-      - name: Preparar
-        shell: bash
-        run: |
-          pip install -q -r requirements.txt
-          python pruebas/red_ficticia.py ficticia.xlsx
-      - name: Ventana de PowerFactory
-        run: python pruebas/ventana_pf.py
-      - name: Clics impacientes
-        if: always()
-        run: python pruebas/clics.py
-      - name: Guardar las capturas
-        if: always()
-        shell: bash
-        run: |
-          git config user.name "github-actions[bot]"; git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -f resultados/*.png && git commit -q -m "Captura con la ventana de PowerFactory" && git pull -q --rebase && git push -q
-  recorrido:
-    if: github.actor != 'github-actions[bot]'
-    runs-on: windows-latest
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@v6
-        with: {fetch-depth: 0}
-      - uses: actions/setup-python@v6
-        with: {python-version: '3.11', cache: pip}
-      - name: Preparar
-        shell: bash
-        run: |
-          git worktree add original origin/limpio
-          pip install -q -r requirements.txt sympy
-          python pruebas/red_ficticia.py ficticia.xlsx
-      - name: Construir el .exe y recorrer el original
-        shell: bash
-        run: |
-          pyinstaller --noconfirm --clean --log-level ERROR AplicativoEDC.spec & A=$!
-          python pruebas/recorrido.py original & C=$!
-          wait $A; wait $C
-          T() { du -sm "$1" | cut -f1; }
-          echo "::notice title=Carpeta::$(T dist/AplicativoEDC) MB, $(find dist/AplicativoEDC -type f | wc -l) archivos%0ADLL sueltas: $(cd dist/AplicativoEDC/_internal && ls *.dll *.DLL 2>/dev/null | sort -u | tr '\n' ' ')"
-      - name: Clics impacientes
-        run: python pruebas/clics.py
-      - name: PowerFactory ocupado
-        if: always()
-        run: python pruebas/ocupado.py
-      - name: .exe nuevo
-        if: always()
-        run: python pruebas/recorrido.py nuevo
-      - name: Comparar con el original
-        shell: bash
-        run: |
-          echo "::notice title=Original contra .exe nuevo::$(PYTHONUTF8=1 python pruebas/cmp_salidas.py resultados/original resultados/exe 2>&1 | tail -3 | tr '\n' ' ')"
-      - name: Guardar las capturas
-        if: always()
-        shell: bash
-        run: |
-          git config user.name "github-actions[bot]"; git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -f resultados/*.png && git commit -q -m "Capturas del recorrido" && git pull -q --rebase && git push -q
-  instalador:
-    if: github.actor != 'github-actions[bot]'
-    runs-on: windows-latest
-    timeout-minutes: 25
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-python@v6
         with: {python-version: '3.11'}
-      - name: Preparar
+      - name: Descargar el instalador definitivo
         shell: bash
+        env: {GH_TOKEN: '${{ github.token }}'}
         run: |
-          choco install innosetup --yes --no-progress > /dev/null
-          python -m venv herramientas && herramientas/Scripts/python -m pip install -q openpyxl pillow && herramientas/Scripts/python pruebas/red_ficticia.py ficticia.xlsx
-          echo "::notice title=py::$(py -0p 2>&1 | tr -d '\r' | tr '\n' ' ')"
-      - name: construir_exe.bat
-        shell: cmd
-        run: call construir_exe.bat > bat.txt 2>&1 & exit /b 0
+          pip install -q openpyxl pillow && python pruebas/red_ficticia.py ficticia.xlsx
+          mkdir descarga && curl -sSL --fail -H "Authorization: Bearer $GH_TOKEN" -o descarga/Instalar_AplicativoEDC.exe "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/17941117309/zip"
+          echo "::notice title=Archivo::$(stat -c %s descarga/Instalar_AplicativoEDC.exe) bytes, sha256 $(sha256sum descarga/Instalar_AplicativoEDC.exe | cut -c1-64)"
+      - name: Antivirus de Windows
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $mp = "$env:ProgramFiles\Windows Defender\MpCmdRun.exe"
+          $e = (Get-MpComputerStatus | Select-Object AMServiceEnabled, AntivirusEnabled, AntivirusSignatureLastUpdated | Out-String).Trim() -replace "`r?`n", '%0A'
+          & $mp -SignatureUpdate | Out-Null
+          $s = (& $mp -Scan -ScanType 3 -File "$pwd\descarga\Instalar_AplicativoEDC.exe" -DisableRemediation | Out-String).Trim() -replace "`r?`n", '%0A'
+          "::notice title=Antivirus de Windows::codigo $LASTEXITCODE%0A$s%0A$e"
       - name: Instalar, usar y desinstalar
-        if: always()
-        run: herramientas\Scripts\python pruebas\instalacion.py
+        run: python pruebas\instalacion.py descarga\Instalar_AplicativoEDC.exe
       - name: Guardar las capturas
         if: always()
         shell: bash
         run: |
           git config user.name "github-actions[bot]"; git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -f resultados/*.png && git commit -q -m "Capturas del instalador" && git pull -q --rebase && git push -q
+          git add -f resultados/*.png && git commit -q -m "Capturas del instalador definitivo" && git pull -q --rebase && git push -q
