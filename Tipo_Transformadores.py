@@ -8,11 +8,10 @@ def Funcion(Fichero):
     import sys
     import config_powerfactory  # ruta de PowerFactory: ver config_powerfactory.py
     import powerfactory as pf
-    import pandas as pd
+    from hojas_excel import leer_hoja
     app = pf.GetApplication()
     red= app.GetCalcRelevantObjects('*.ElmNet')[1]
-    Tipo_Trafos = pd.read_excel(Fichero, sheet_name='Tipo_Transformadores')
-    Tipo_Trafos = Tipo_Trafos.dropna(axis=1, how='all')
+    Tipo_Trafos = leer_hoja(Fichero, 'Tipo_Transformadores')
     Folder_Tipos = app.GetProjectFolder('equip')
     for i, Tipo in Tipo_Trafos.iterrows():
         Nuevo_Tipo_Trafo = Folder_Tipos.CreateObject\

@@ -6,10 +6,11 @@ Created on Mon Mar 11 18:30:58 2024
 """
 
 def Funcion(Años,Lista_Variaciones, Lista_Diagramas, Direccion_Pdfs, Direccion_Excel):
-    import sys
+    import os, sys
     import config_powerfactory  # ruta de PowerFactory: ver config_powerfactory.py
     import powerfactory as pf
     import pandas as pd
+    from hojas_excel import guardar_hojas
     from datetime import datetime
     
     app = pf.GetApplication()
@@ -35,6 +36,8 @@ def Funcion(Años,Lista_Variaciones, Lista_Diagramas, Direccion_Pdfs, Direccion_
     for i in Lista_Variaciones:
         Variaciones.extend(Folder_Variaciones.GetContents(i + '.IntScheme'))
         Folder_Variaciones.GetContents(i + '.IntScheme')[0].Deactivate()
+    if len(Variaciones)<2:      # se avisa ahora y no al final, después de calcular todos los casos
+        raise ValueError('Seleccione al menos una variación: los resultados comparan sin proyecto y con proyecto.')
         
     def Exportar_Imagenes (Texto,Impresion,Tipo,Variacion):
         Diccionario={'3FCC': 'Trifásico','2FCC': 'Bifásico','1FCC': 'Monofásico'}
@@ -68,7 +71,7 @@ def Funcion(Años,Lista_Variaciones, Lista_Diagramas, Direccion_Pdfs, Direccion_
             ComWr = app.GetFromStudyCase('ComWr')
             ComWr.iopt_rd='pdf'
             ComWr.iopt_savas=0
-            ComWr.f= Direccion_Pdfs +'\ '  + Texto + str(k) +'.pdf'
+            ComWr.f= Direccion_Pdfs +'\\ '  + Texto + str(k) +'.pdf'
             ComWr.Execute()
             k=k+1    
         
@@ -166,12 +169,6 @@ def Funcion(Años,Lista_Variaciones, Lista_Diagramas, Direccion_Pdfs, Direccion_
             Lista_Resultados.append(DataFrame)
             Titulos.append(str(i) + '_' + str(j))
     
-    with pd.ExcelWriter(Direccion_Excel + '\CortoCircuito.xlsx') as writer:
-        k=0
-        for i in Lista_Resultados:
-            Titulo=Titulos[k]
-            k=k+1
-            i.to_excel(writer, index=False, sheet_name= Titulo)
+    Ruta=guardar_hojas(Direccion_Excel + '\\CortoCircuito.xlsx',zip(Titulos,Lista_Resultados))
     app.PrintPlain('Resultados Exportados')          
-            
-    
+    return('Excel: ' + os.path.basename(Ruta))

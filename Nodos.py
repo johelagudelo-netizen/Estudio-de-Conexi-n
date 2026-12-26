@@ -8,11 +8,12 @@ def Funcion(Fichero):
     import sys
     import config_powerfactory  # ruta de PowerFactory: ver config_powerfactory.py
     import powerfactory as pf
-    import pandas as pd
+    from hojas_excel import leer_hoja
     app = pf.GetApplication()
     red= app.GetCalcRelevantObjects('*.ElmNet')[1]
-    Nodos= pd.read_excel(Fichero, sheet_name='Nodos')
-    Nodos = Nodos.dropna(axis=1, how='all')
+    Nodos = leer_hoja(Fichero, 'Nodos')
+    if Nodos.empty:     # hoja sin datos: los nodos ya están en el proyecto
+        return
 
     from pyproj import Transformer
 
@@ -22,11 +23,10 @@ def Funcion(Fichero):
     Longitudes, Latitudes = conversor.transform(Nodos['Cordenada X'].tolist(), Nodos['Cordenada Y'].tolist())
 
 
-
-
-    for posicion, (i, Nodo) in enumerate(Nodos.iterrows()):
-        Nombre=Nodo['Nombre']
-        Nuevo_Nodo= red.CreateObject('ElmTerm', Nombre)
-        Nuevo_Nodo.uknom=Nodo['Tensión']
-        Nuevo_Nodo.GPSlon=Longitudes[posicion]
-        Nuevo_Nodo.GPSlat=Latitudes[posicion]
+    with config_powerfactory.escritura_en_bloque(app):
+        for posicion, (i, Nodo) in enumerate(Nodos.iterrows()):
+            Nombre=Nodo['Nombre']
+            Nuevo_Nodo= red.CreateObject('ElmTerm', Nombre)
+            Nuevo_Nodo.uknom=Nodo['Tensión']
+            Nuevo_Nodo.GPSlon=Longitudes[posicion]
+            Nuevo_Nodo.GPSlat=Latitudes[posicion]

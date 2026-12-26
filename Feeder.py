@@ -2,10 +2,9 @@ def Funcion(Fichero):
     import sys
     import config_powerfactory  # ruta de PowerFactory: ver config_powerfactory.py
     import powerfactory as pf
-    import pandas as pd
+    from hojas_excel import leer_hoja
     app = pf.GetApplication()
-    Nodo_Alimentador= pd.read_excel(Fichero, sheet_name='Alimentador')
-    Nodo_Alimentador = Nodo_Alimentador.dropna(axis=1, how='all')
+    Nodo_Alimentador = leer_hoja(Fichero, 'Alimentador')
     Valor=Nodo_Alimentador['Nombre'][0]
     print(Valor)
 
@@ -30,13 +29,10 @@ def Funcion(Fichero):
     Folder_Diagramas=app.GetProjectFolder('dia')
     Grafico_Feeder=Folder_Diagramas.GetContents(Nombre_Feeder + '.IntGrfnet')[0]
     Grafico_Grid=Folder_Diagramas.GetContents('Grid.IntGrfnet')[0]
-    Carpetas_Grid=Grafico_Grid.GetContents('*.IntFolder')
-    Carpetas_Grid=Grafico_Grid.GetContents()
-    #range(len(Carpetas_Grid))
-    for i in Carpetas_Grid:
-        i.Delete()
-    Elementos_Graficos=Grafico_Feeder.GetContents()
-    Grafico_Grid.PasteCopy(Elementos_Graficos)
+    with config_powerfactory.modo_rapido(app):
+        for i in Grafico_Grid.GetContents():
+            i.Delete()
+        Grafico_Grid.PasteCopy(Grafico_Feeder.GetContents())
 
 
     Conectados=Nodo.GetConnectedElements()

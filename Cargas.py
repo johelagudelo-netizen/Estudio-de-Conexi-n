@@ -8,14 +8,12 @@ def Funcion(Fichero):
     import sys
     import config_powerfactory  # ruta de PowerFactory: ver config_powerfactory.py
     import powerfactory as pf
-    import pandas as pd
+    from hojas_excel import leer_hoja
     app = pf.GetApplication()
     red= app.GetCalcRelevantObjects('*.ElmNet')[1]
     Folder_Caracteristicas = app.GetProjectFolder('chars')
-    Cargas= pd.read_excel(Fichero, sheet_name='Cargas')
-    Cargas = Cargas.dropna(axis=1, how='all')
-    Circuitos=pd.read_excel(Fichero, sheet_name='Char_Tiempo')
-    Circuitos = Circuitos.dropna(axis=1, how='all')
+    Cargas = leer_hoja(Fichero, 'Cargas')
+    Circuitos = leer_hoja(Fichero, 'Char_Tiempo')
     numero_de_columnas = Circuitos.shape[1]
     Diccionario_Caracteristicas={}
     for i in range(1,numero_de_columnas):
@@ -26,20 +24,23 @@ def Funcion(Fichero):
     Caracteristicas = config_powerfactory.indexar_por_nombre(Folder_Caracteristicas.GetContents('*.ChaTime'))
     Buses = config_powerfactory.indexar_por_nombre(app.GetCalcRelevantObjects('*.ElmTerm'))
     Contadores = {}
+    def Buscar_Caracteristica(Nombre): return Folder_Caracteristicas.GetContents(Nombre + '.ChaTime')
+    def Buscar_Bus(Nombre): return app.GetCalcRelevantObjects(Nombre + '.ElmTerm')
+    Sin_Conectar = 0
     for i, Carga in Cargas.iterrows():
         Tipo_Activa=Carga['Circuito_Activa']
         Tipo_Reactiva=Carga['Circuito_Reactiva']
         Pmax_Circuito=Diccionario_Caracteristicas[Tipo_Activa]
         Qmax_Circuito=Diccionario_Caracteristicas[Tipo_Reactiva]
-        Cha_Activa=config_powerfactory.buscar(Caracteristicas, Tipo_Activa, 'la característica de tiempo')
-        Cha_Reactiva=config_powerfactory.buscar(Caracteristicas, Tipo_Reactiva, 'la característica de tiempo')
+        Cha_Activa=config_powerfactory.buscar(Caracteristicas, Tipo_Activa, Buscar_Caracteristica, 'la característica de tiempo')
+        Cha_Reactiva=config_powerfactory.buscar(Caracteristicas, Tipo_Reactiva, Buscar_Caracteristica, 'la característica de tiempo')
         P_Max=Pmax_Circuito*Carga['%_Activa']
         Q_Max=Qmax_Circuito*Carga['%_Reactiva'] 
         Nueva_Carga= red.CreateObject('ElmLod', Carga['NOMBRE'])
         Nueva_Carga.plini=P_Max
         Nueva_Carga.qlini=Q_Max
         Nombre_Bus_Carga=Carga['Nodo']
-        Bus_Carga=Buses.get(Nombre_Bus_Carga) if isinstance(Nombre_Bus_Carga, str) else None
+        Bus_Carga=config_powerfactory.buscar(Buses, Nombre_Bus_Carga, Buscar_Bus) if isinstance(Nombre_Bus_Carga, str) else None
         if Bus_Carga is not None:
             texto_Cub_Carga = config_powerfactory.siguiente_cubiculo(Bus_Carga, Contadores)
             Cub_Carga=Bus_Carga.CreateObject('StaCubic',texto_Cub_Carga)
@@ -47,10 +48,7 @@ def Funcion(Fichero):
             refObj = Nueva_Carga.CreateObject('ChaRef','plini')
             refObj.typ_id = Cha_Activa
             refObj = Nueva_Carga.CreateObject('ChaRef','qlini')
-            refObj.typ_id = Cha_Reactiva    
-            
-
-            
-            
-        
-
+            refObj.typ_id = Cha_Reactiva
+        else:
+            Sin_Conectar += 1
+    return(Sin_Conectar)

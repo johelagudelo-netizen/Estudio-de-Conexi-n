@@ -3,10 +3,9 @@ def Funcion(Lista_Frames_Fase,Lista_Frames_Tierra,Lista_Frames_Tensiones,\
                                 Diccionario_Curvas_PGF,Curva_Proyecto):   
     import pandas as pd
     import math as math
-    import matplotlib as mpl
-    import matplotlib.pyplot as plt
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+    from matplotlib.figure import Figure
     import numpy as np
-    from sympy import sqrt
     import openpyxl
     from openpyxl import Workbook
     from openpyxl.styles import Font, NamedStyle, Border, Side, Alignment, Protection, PatternFill
@@ -296,33 +295,36 @@ def Funcion(Lista_Frames_Fase,Lista_Frames_Tierra,Lista_Frames_Tensiones,\
         celda_titulo.style=Estilo_titulo    
 
 
-    plt.figure(figsize=(14,10))
-    plt.xlim(0,21)
-    plt.ylim(0,1.3)
+    # Sin pyplot: dentro de la ventana Tk deja otra ventana oculta y el programa no termina al cerrarlo
+    fig=Figure(figsize=(14,10))
+    FigureCanvasAgg(fig)
+    ax=fig.add_subplot(111)
+    ax.set_xlim(0,21)
+    ax.set_ylim(0,1.3)
 
-    plt.grid(which='both')
-    plt.title(' Curvas HVRT y LVRT para la planta fotovoltaica')
-    plt.xlabel('Tiempo (s)')
-    plt.ylabel('Valor tensión línea-línea en punto de conexión (p.u)')
+    ax.grid(which='both')
+    ax.set_title(' Curvas HVRT y LVRT para la planta fotovoltaica')
+    ax.set_xlabel('Tiempo (s)')
+    ax.set_ylabel('Valor tensión línea-línea en punto de conexión (p.u)')
 
 
-    plt.plot(xHVRT,yHVRT,'-o',color='b', label='Curva HVRT')
+    ax.plot(xHVRT,yHVRT,'-o',color='b', label='Curva HVRT')
     for i in range(len(xHVRT)):
-            plt.text(xHVRT[i],yHVRT[i]+0.01,f'({yHVRT[i]})')
+            ax.text(xHVRT[i],yHVRT[i]+0.01,f'({yHVRT[i]})')
 
-    plt.plot(xLVRT,yLVRT,'-o',color='g', label='Curva LVRT')
+    ax.plot(xLVRT,yLVRT,'-o',color='g', label='Curva LVRT')
     for i in range(len(xLVRT)):
-            plt.text(xLVRT[i],yLVRT[i]+0.01,f'({yLVRT[i]})')
+            ax.text(xLVRT[i],yLVRT[i]+0.01,f'({yLVRT[i]})')
 
-    plt.plot(x59,y59,'-o',color='r', label='Ajuste 59')
+    ax.plot(x59,y59,'-o',color='r', label='Ajuste 59')
     for i in range(len(x59)):
-            plt.text(x59[i],y59[i]+0.01,f'({y59[i]})')
+            ax.text(x59[i],y59[i]+0.01,f'({y59[i]})')
 
-    plt.plot(x27,y27,'-o',color='y', label='Ajuste 27')
+    ax.plot(x27,y27,'-o',color='y', label='Ajuste 27')
     for i in range(len(x27)):
-            plt.text(x27[i],y27[i]+0.01,f'({y27[i]})')
-    plt.legend()
-    plt.savefig(Nombre_Directorio_Protecciones + '/' +'Curvas HVRT_LVRT.png')
+            ax.text(x27[i],y27[i]+0.01,f'({y27[i]})')
+    ax.legend()
+    fig.savefig(Nombre_Directorio_Protecciones + '/' +'Curvas HVRT_LVRT.png')
     
 
     Hoja_Frecuencia=Libro.create_sheet()

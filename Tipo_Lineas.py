@@ -6,12 +6,11 @@ Created on Mon Feb 12 15:58:48 2024
 """
 def Funcion(Fichero):
     import sys
-    import pandas as pd
+    from hojas_excel import leer_hoja
     import config_powerfactory  # ruta de PowerFactory: ver config_powerfactory.py
     import powerfactory as pf
     app = pf.GetApplication()
-    Tipo_Lineas = pd.read_excel(Fichero, sheet_name='Tipo_Líneas')
-    Tipo_Lineas = Tipo_Lineas.dropna(axis=1, how='all')
+    Tipo_Lineas = leer_hoja(Fichero, 'Tipo_Líneas')
     Folder_Tipos = app.GetProjectFolder('equip')
     for i, Tipo in Tipo_Lineas.iterrows():
         Nuevo_Tipo_Linea = Folder_Tipos.CreateObject\

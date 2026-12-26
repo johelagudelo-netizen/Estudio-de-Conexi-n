@@ -2,10 +2,9 @@ def Funcion(Fichero):
     import sys
     import config_powerfactory  # ruta de PowerFactory: ver config_powerfactory.py
     import powerfactory as pf
-    import pandas as pd
+    from hojas_excel import leer_hoja
     app = pf.GetApplication()
-    Zonas = pd.read_excel(Fichero, sheet_name='Zonas')
-    Zonas = Zonas.dropna(axis=1, how='all')
+    Zonas = leer_hoja(Fichero, 'Zonas')
     Folder_Zonas = app.GetDataFolder('ElmZone')
     for i, Zona in Zonas.iterrows():
         Nombre=Zona['Nombre']
@@ -16,10 +15,9 @@ def Funcion(Fichero):
         else:
              Zona_pf=Zona_pf[0]
                
-    Nodos=app.GetCalcRelevantObjects('*.ElmTerm')
-    Cuenta=0
-    for i in Nodos:
-            app.PrintPlain(i)
-            Nodo=i
-            Nodo.cpZone=Zona_pf 
-            Cuenta=Cuenta+1
+    with config_powerfactory.modo_rapido(app):
+        Nodos=app.GetCalcRelevantObjects('*.ElmTerm')
+        with config_powerfactory.escritura_en_bloque(app):
+            for Nodo in Nodos:
+                Nodo.cpZone=Zona_pf
+

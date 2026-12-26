@@ -3,10 +3,10 @@ def Funcion(Fichero):
     import config_powerfactory  # ruta de PowerFactory: ver config_powerfactory.py
     import powerfactory as pf 
     import pandas as pd
+    from hojas_excel import leer_hoja
     app = pf.GetApplication()
     Diccionario={}
-    dataframe = pd.read_excel(Fichero, sheet_name='Char_Tiempo')
-    dataframe = dataframe.dropna(axis=1, how='all')
+    dataframe = leer_hoja(Fichero, 'Char_Tiempo')
     numero_de_columnas = dataframe.shape[1]
     Folder_Caracteristicas = app.GetProjectFolder('chars')
 

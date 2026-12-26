@@ -1,23 +1,45 @@
+import functools
+import os
+import sys
+import time
 import tkinter as tk
 import tkinter.font as tkFont
+import traceback
 from tkinter import messagebox
 from tkinter import filedialog
-import sys
+
+if getattr(sys, 'frozen', False):
+    # El .exe trae hecho el catálogo de fuentes de matplotlib. Sin esta línea lo reconstruye en cada
+    # arranque, revisando todas las fuentes de Windows, la primera vez que se generan gráficas.
+    os.environ['MPLCONFIGDIR'] = os.path.join(sys._MEIPASS, 'mplconfig')
+
+RUTA_REGISTRO = os.path.join(os.environ.get('LOCALAPPDATA') or os.path.expanduser('~'), 'AplicativoEDC', 'registro.txt')
+
+
+def anotar(texto):
+    """Agrega una línea al registro: tiempos de cada proceso y detalle de los errores."""
+    try:
+        os.makedirs(os.path.dirname(RUTA_REGISTRO), exist_ok=True)
+        # Al pasar de 1 MB se empieza de nuevo
+        modo = 'w' if os.path.exists(RUTA_REGISTRO) and os.path.getsize(RUTA_REGISTRO) > 1e6 else 'a'
+        with open(RUTA_REGISTRO, modo, encoding='utf-8') as archivo:
+            archivo.write(time.strftime('%Y-%m-%d %H:%M:%S  ') + texto + '\n')
+    except OSError:
+        pass
 
 
 class _PowerFactoryDiferido:
     """Se conecta a PowerFactory la primera vez que se usa.
 
-    Conectar (y cargar pandas) tarda varios segundos; así la ventana aparece de
-    inmediato y la conexión se hace justo después (ver conectar_powerfactory).
+    Conectar tarda varios segundos; así la ventana aparece de inmediato y la
+    conexión se hace justo después (ver conectar_powerfactory).
     """
     _app = None
 
     def _conectar(self):
         if self._app is None:
             import config_powerfactory  # ruta de PowerFactory: ver config_powerfactory.py
-            import powerfactory as pf
-            self._app = pf.GetApplication()
+            self._app = config_powerfactory.conectar()
         return self._app
 
     def __getattr__(self, nombre):
@@ -27,17 +49,55 @@ class _PowerFactoryDiferido:
 app = _PowerFactoryDiferido()
 
 
-def conectar_powerfactory(raiz):
-    titulo = raiz.title()
-    raiz.title(titulo + ' - conectando con PowerFactory...')
-    raiz.update_idletasks()
+def conectar_powerfactory(aplicacion):
+    inicio = time.perf_counter()
+    aplicacion.avisar('Conectando con PowerFactory. La ventana no responde hasta que termine...')
     try:
         app._conectar()
     except Exception as error:
+        anotar('PowerFactory no disponible\n' + traceback.format_exc())
         messagebox.showerror('PowerFactory no disponible', str(error))
-        raiz.destroy()
+        aplicacion.root.destroy()
         return
-    raiz.title(titulo)
+    conexion = time.perf_counter() - inicio
+    import openpyxl, pandas     # se cargan ya para que el primer botón responda de inmediato
+    import config_powerfactory
+    aplicacion.avisar('Listo. PowerFactory conectado en ' + config_powerfactory.duracion(conexion))
+    anotar('Conexión con PowerFactory: %.1f s; módulos: %.1f s' % (conexion, time.perf_counter() - inicio - conexion))
+
+
+def informar_error(tipo, valor, traza):
+    """Muestra los errores de los botones: el .exe no tiene consola y si no pasarían inadvertidos."""
+    anotar('ERROR\n' + ''.join(traceback.format_exception(tipo, valor, traza)))
+    texto = str(valor)
+    if isinstance(valor, AttributeError) and isinstance(valor.obj, App):
+        texto = 'Falta seleccionar o confirmar un dato: ' + valor.name.replace('_', ' ')
+    elif isinstance(valor, KeyError):
+        texto = 'No se encontró %s. Revise los nombres de las hojas y columnas del Excel.' % valor
+    messagebox.showerror('No se pudo completar', '%s\n\nEl detalle del error (%s) quedó en:\n%s'
+                         % (texto, tipo.__name__, RUTA_REGISTRO))
+
+
+def con_aviso(proceso):
+    """Muestra en la ventana qué se está ejecutando y, al terminar, cuánto tardó."""
+    def decorador(metodo):
+        @functools.wraps(metodo)
+        def ejecutar(self):
+            from config_powerfactory import duracion
+            self.avisar(proceso + '...')
+            inicio = time.perf_counter()
+            try:
+                detalle = metodo(self)
+            except Exception:
+                self.avisar(proceso + ': no se pudo completar')
+                raise
+            texto = '%s: terminado en %s' % (proceso, duracion(time.perf_counter() - inicio))
+            if detalle:
+                texto += '. ' + detalle
+            self.avisar(texto)
+            anotar(texto)
+        return ejecutar
+    return decorador
 
 
 class Cabecera:
@@ -199,8 +259,17 @@ class App:
                                     fg="#333333", justify="center",
                                     offvalue="50", onvalue="51")
         self.GCheckBox_Prot.place(x=350, y=400, width=150, height=25)
-        
 
+        self.Estado = tk.StringVar()
+        self.poner_estado(root, 570).place(x=10, y=435, width=580, height=60)
+
+    def poner_estado(self, ventana, ancho):
+        """Texto con el proceso en curso y lo que tardó el último; se ve igual en todas las ventanas."""
+        return tk.Label(ventana, textvariable=self.Estado, fg="#333333", justify="center", wraplength=ancho)
+
+    def avisar(self, texto):
+        self.Estado.set(texto)
+        self.root.update_idletasks()
 
     def GButton_Mod_Prot_command(self):
         print("Hola Mundo")
@@ -218,6 +287,8 @@ class App:
     def GButton_2_command(self):
         try:
             app.Show()
+            import config_powerfactory
+            config_powerfactory.ventana_visible = True
             messagebox.showinfo('Modo Interactivo', 'Ejecución Exitosa de Modo Desatendido')
             self.GCheckBox_1.invoke()
 
@@ -229,27 +300,41 @@ class App:
         print(Valor)
         if Valor !=None:
             messagebox.showinfo('Proyecto Activo', ' Puede empezar a crear la red en el proyecto Activo')
-            import config_powerfactory
-            with config_powerfactory.modo_rapido(app, 'Construir red'):
+            self.Construir_Red()
+            self.GCheckBox_2.invoke()
+        else:
+            messagebox.showinfo('Proyecto Activo', ' Active un proyecto para crear la Red')
+
+    @con_aviso('Construir red')
+    def Construir_Red(self):
+        import config_powerfactory
+        Etapas=config_powerfactory.Etapas()
+        with config_powerfactory.modo_rapido(app):
+            with Etapas.medir('tipos y características'):
                 import Tipo_Lineas
                 Tipo_Lineas.Funcion(self.Nombre_Fichero)
                 import Tipo_Transformadores
                 Tipo_Transformadores.Funcion(self.Nombre_Fichero)
                 import Caracteristicas_Tiempo
                 Caracteristicas_Tiempo.Funcion(self.Nombre_Fichero)
+            with Etapas.medir('nodos'):
                 import Nodos
                 Nodos.Funcion(self.Nombre_Fichero)
+            with Etapas.medir('líneas'):
                 import Lineas
                 Lineas.Funcion(self.Nombre_Fichero)
+            with Etapas.medir('transformadores'):
                 import Transformadores
                 Transformadores.Funcion(self.Nombre_Fichero)
+            with Etapas.medir('cargas'):
                 import Cargas
-                Cargas.Funcion(self.Nombre_Fichero)
-            self.GCheckBox_2.invoke()
-            
-        else:
-            messagebox.showinfo('Proyecto Activo', ' Active un proyecto para crear la Red')
+                Sin_Conectar=Cargas.Funcion(self.Nombre_Fichero)
+        Detalle='Tiempos: ' + str(Etapas)
+        if Sin_Conectar:
+            Detalle=Detalle + '. ATENCIÓN: %d cargas sin conectar (su nodo es un número o no existe)' % Sin_Conectar
+        return(Detalle)
 
+    @con_aviso('Generar gráfico')
     def GButton_4_command(self):
         import Feeder
         Feeder.Funcion(self.Nombre_Fichero)
@@ -372,6 +457,7 @@ class App:
                       bg="#d9841d",fg="#000000", \
                         command=lambda: self.GButton_corto4_command())
         GButton_corto4.place(x=375, y=250, width=175, height=30)  
+        self.poner_estado(root3, 410).place(x=570, y=230, width=420, height=80)
         
         self.Direccion_Entrada_corto = tk.StringVar()
         # Crear el campo de texto con la variable de texto asociada
@@ -498,9 +584,10 @@ class App:
         self.texto_seleccion_corto4.delete(1.0, tk.END)
         self.texto_seleccion_corto4.insert(tk.END, ", ".join(seleccion_texto)) 
         
+    @con_aviso('Cortocircuito')
     def GButton_corto4_command(self):
         import Corto
-        Corto.Funcion(self.Texto_Años, self.Texto_Variaciones_2,self.Diagramas_Texto_Corto ,  self.Nombre_Directorio_corto, self.Nombre_Directorio_corto2)
+        return Corto.Funcion(self.Texto_Años, self.Texto_Variaciones_2,self.Diagramas_Texto_Corto ,  self.Nombre_Directorio_corto, self.Nombre_Directorio_corto2)
 
     def open_second_window(self):
         Archivo=self.Nombre_Fichero
@@ -547,8 +634,8 @@ class App:
                               justify="center")
         GLabel_3.place(x=425, y=75, width=50, height=20)
 
-        import pandas as pd
-        Escenarios=pd.read_excel(Archivo, sheet_name='Proyecciones_Demanda')
+        from hojas_excel import leer_hoja
+        Escenarios=leer_hoja(Archivo, 'Proyecciones_Demanda')
         opciones_Demanda=Escenarios.columns[1:].tolist()  
         # Crear un frame contenedor
         frame_contenedor_2 = tk.Frame(root2)
@@ -716,6 +803,7 @@ class App:
         GButton_19 = tk.Button(root2, text="Ejecutar Flujo",  \
                       bg="#d9841d",fg="#000000", command=lambda: self.GButton_19_command())
         GButton_19.place(x=650, y=500, width=150, height=50)
+        self.poner_estado(root2, 460).place(x=520, y=420, width=470, height=70)
 
     def GButton_7_command(self, seleccion, opciones):
         print(opciones)
@@ -806,57 +894,65 @@ class App:
         self.texto_seleccion_5.delete(1.0, tk.END)
         self.texto_seleccion_5.insert(tk.END, ", ".join(seleccion_texto)) 
 
+    @con_aviso('Crear características')
     def GButton_16_command(self):
         print("Caracteristicas")
         import Caracteristicas_Tiempo_2
         Caracteristicas_Tiempo_2.Funcion(self.Nombre_Fichero)
 
+    @con_aviso('Asignar características')
     def GButton_17_command(self):
         print("Caracteristicas")
-        import pandas as pd
-        Cargas= pd.read_excel(self.Nombre_Fichero, sheet_name='Cargas')
-        Caracteristicas_Circuito=pd.read_excel(self.Nombre_Fichero, sheet_name='Char_Tiempo')
-        Caracteristicas_Circuito = Caracteristicas_Circuito.dropna(axis=1, how='all')
+        import config_powerfactory
+        from hojas_excel import leer_hoja
+        Cargas= leer_hoja(self.Nombre_Fichero, 'Cargas')
+        Caracteristicas_Circuito=leer_hoja(self.Nombre_Fichero, 'Char_Tiempo')
         Folder_Caracteristicas = app.GetProjectFolder('chars')
-        for i, Carga in Cargas.iterrows():
-            Nombre=Carga['NOMBRE']
-            Tipo_Activa=Carga['Circuito_Activa']
-            Tipo_Reactiva=Carga['Circuito_Reactiva']
-            Carga_pf_0=app.GetCalcRelevantObjects(str(Nombre) + '.ElmLod')
-            if not Carga_pf_0:
-                continue
-            Carga_pf=Carga_pf_0[0]
-            app.PrintPlain(Carga_pf)
-            Cha_Activa=Folder_Caracteristicas.GetContents(Tipo_Activa + '.ChaTime')[0]
-            Cha_Reactiva=Folder_Caracteristicas.GetContents(Tipo_Reactiva + '.ChaTime')[0]
-            P_Nombre_Circuito=Cha_Activa.GetAttribute('loc_name')
-            Q_Nombre_Circuito=Cha_Reactiva.GetAttribute('loc_name')
-            P_Max_Circuito=Caracteristicas_Circuito[P_Nombre_Circuito].max()
-            Q_Max_Circuito=abs(Caracteristicas_Circuito[Q_Nombre_Circuito]).max()
-            Carga_pf.plini=P_Max_Circuito*Carga['%_Activa']
-            Carga_pf.qlini=Q_Max_Circuito*Carga['%_Reactiva']
-            try:
-                Referencia=Carga_pf.GetContents('*.ChaRef')
-            except:
-                Referencia=[]
-            for i in Referencia:
-                i.Delete()
-            refObj =Carga_pf.CreateObject('ChaRef','plini')
-            refObj.typ_id = Cha_Activa
-            refObj = Carga_pf.CreateObject('ChaRef','qlini')
-            refObj.typ_id = Cha_Reactiva  
+        with config_powerfactory.modo_rapido(app):
+            # Cargas y características se consultan una sola vez, no una búsqueda en toda la red por carga
+            Cargas_pf=config_powerfactory.indexar_por_nombre(app.GetCalcRelevantObjects('*.ElmLod'))
+            Caracteristicas=config_powerfactory.indexar_por_nombre(Folder_Caracteristicas.GetContents('*.ChaTime'))
+            def Buscar_Carga(Nombre): return app.GetCalcRelevantObjects(Nombre + '.ElmLod')
+            def Buscar_Caracteristica(Nombre): return Folder_Caracteristicas.GetContents(Nombre + '.ChaTime')
+            for i, Carga in Cargas.iterrows():
+                Nombre=Carga['NOMBRE']
+                Tipo_Activa=Carga['Circuito_Activa']
+                Tipo_Reactiva=Carga['Circuito_Reactiva']
+                Carga_pf=config_powerfactory.buscar(Cargas_pf, str(Nombre), Buscar_Carga)
+                if Carga_pf is None:
+                    continue
+                Cha_Activa=config_powerfactory.buscar(Caracteristicas, Tipo_Activa, Buscar_Caracteristica, 'la característica de tiempo')
+                Cha_Reactiva=config_powerfactory.buscar(Caracteristicas, Tipo_Reactiva, Buscar_Caracteristica, 'la característica de tiempo')
+                P_Nombre_Circuito=Cha_Activa.GetAttribute('loc_name')
+                Q_Nombre_Circuito=Cha_Reactiva.GetAttribute('loc_name')
+                P_Max_Circuito=Caracteristicas_Circuito[P_Nombre_Circuito].max()
+                Q_Max_Circuito=abs(Caracteristicas_Circuito[Q_Nombre_Circuito]).max()
+                Carga_pf.plini=P_Max_Circuito*Carga['%_Activa']
+                Carga_pf.qlini=Q_Max_Circuito*Carga['%_Reactiva']
+                try:
+                    Referencia=Carga_pf.GetContents('*.ChaRef')
+                except:
+                    Referencia=[]
+                for i in Referencia:
+                    i.Delete()
+                refObj =Carga_pf.CreateObject('ChaRef','plini')
+                refObj.typ_id = Cha_Activa
+                refObj = Carga_pf.CreateObject('ChaRef','qlini')
+                refObj.typ_id = Cha_Reactiva  
     
+    @con_aviso('Asignar zona')
     def GButton_18_command(self):
         print("Zonas")
         import Zonas
         Zonas.Funcion(self.Nombre_Fichero)
 
+    @con_aviso('Flujo de carga')
     def GButton_19_command(self):
         print("Flujos")
         import Flujos
-        Flujos.Funcion(self.Nombre_Fichero,self.Texto_Variaciones,self.Texto_Escenarios, \
+        return Flujos.Funcion(self.Nombre_Fichero,self.Texto_Variaciones,self.Texto_Escenarios, \
                        self.Texto_Años,self.Texto_Horas,self.Diagramas_Texto,\
-                          self.Nombre_Directorio,self.Nombre_Directorio_2 )
+                          self.Nombre_Directorio,self.Nombre_Directorio_2,self.avisar )
     
     def open_Cordinacion_window(self):
         root4 = tk.Toplevel(self.root)
@@ -867,6 +963,8 @@ class App:
         screenheight = root4.winfo_screenheight()
         alignstr = '%dx%d+%d+%d' % (width, height, (screenwidth - width) / 2, (screenheight - height) / 2)
         root4.geometry(alignstr)
+
+        self.poner_estado(root4, 630).pack(side="bottom", fill="x")
 
         # Crear un canvas y un frame general
         self.canvas_p = tk.Canvas(root4)
@@ -1272,6 +1370,7 @@ class App:
         print('Hola Mundo')
 
 
+    @con_aviso('Evaluar corto')
     def GButton_6_command_p(self):
         Barra_MT_OR=self.entry_Barra_OR_MT_p.get()
         Barra_BT_PGF=self.entry_Barra_PGF_BT_p.get()
@@ -1313,6 +1412,7 @@ class App:
             self.Direccion_Entrada_Protecciones_p.set(Directorio)
             self.Nombre_Directorio_Protecciones_p=Directorio
 
+    @con_aviso('Generar resultados')
     def GButton_7_command_p(self):
         Nodo_MT=Curva_Proyecto.Barra_MT_OR
         Nodo_BT=Curva_Proyecto.Barra_BT_PGF
@@ -1333,7 +1433,14 @@ class App:
             
 
 if __name__ == "__main__":
+    if sys.platform == 'win32':
+        # Mientras PowerFactory trabaja la ventana no atiende clics: que Windows no la ponga en blanco
+        # con "(No responde)", para que se siga leyendo el avance.
+        import ctypes
+        ctypes.windll.user32.DisableProcessWindowsGhosting()
     root = tk.Tk()
+    root.report_callback_exception = informar_error
     Aplicacion = App(root)
-    root.after(100, lambda: conectar_powerfactory(root))
+    root.after(100, lambda: conectar_powerfactory(Aplicacion))
     root.mainloop()
+

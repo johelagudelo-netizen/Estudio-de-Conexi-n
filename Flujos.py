@@ -4,23 +4,22 @@ Created on Tue Feb 20 16:28:31 2024
 
 @author: user
 """
-def Funcion(Fichero,Lista_Variaciones,Escenarios,Años,Hora,Impresion,Ruta_Pdfs,Ruta_Excel):
+def Funcion(Fichero,Lista_Variaciones,Escenarios,Años,Hora,Impresion,Ruta_Pdfs,Ruta_Excel,Avisar=print):
     import sys
     import config_powerfactory  # ruta de PowerFactory: ver config_powerfactory.py
     import powerfactory as pf
+    import os, time
     import pandas as pd
     from datetime import datetime
+    from hojas_excel import leer_hoja, guardar_hojas
 
     app = pf.GetApplication()
     red= app.GetCalcRelevantObjects('*.ElmNet')[1]
     Caso_Estudio=app.GetActiveStudyCase()
 
-    Proyecciones=pd.read_excel(Fichero, sheet_name='Proyecciones_Demanda')
-    Proyecciones = Proyecciones.dropna(axis=1, how='all')
-    Alimentador=pd.read_excel(Fichero, sheet_name='Alimentador')
-    Alimentador = Alimentador.dropna(axis=1, how='all')
-    Escenarios_Demanda_Hora=pd.read_excel(Fichero, sheet_name='Escenarios')
-    Escenarios_Demanda_Hora = Escenarios_Demanda_Hora.dropna(axis=1, how='all')
+    Proyecciones = leer_hoja(Fichero, 'Proyecciones_Demanda')
+    Alimentador = leer_hoja(Fichero, 'Alimentador')
+    Escenarios_Demanda_Hora = leer_hoja(Fichero, 'Escenarios')
     Nodo_Alimentador_0=Alimentador['Nombre'][0]
     Nodo_Alimentador=app.GetCalcRelevantObjects(str(Nodo_Alimentador_0) + '.ElmTerm')[0]
     app.PrintPlain(Nodo_Alimentador)
@@ -42,8 +41,19 @@ def Funcion(Fichero,Lista_Variaciones,Escenarios,Años,Hora,Impresion,Ruta_Pdfs,
     Folder_Variaciones=app.GetProjectFolder('scheme')
     for i in Lista_Variaciones:
         Variaciones.extend(Folder_Variaciones.GetContents(i + '.IntScheme'))
+    if len(Variaciones)<2:      # se avisa ahora y no al final, después de calcular todos los casos
+        raise ValueError('Seleccione al menos una variación: los resultados comparan sin proyecto y con proyecto.')
 
-   
+    Etapas=config_powerfactory.Etapas()
+    Total_Casos=len(Variaciones)*len(Contingencias)*len(Escenarios)*len(Años)*len(Hora)
+    Casos_Listos=0
+
+    def Avisar_Caso():
+        Aviso='Flujo de carga: caso %d de %d' % (Casos_Listos+1,Total_Casos)
+        if Casos_Listos:
+            Faltan=(time.perf_counter()-Inicio_Casos)/Casos_Listos*(Total_Casos-Casos_Listos)
+            Aviso=Aviso + ', faltan unos ' + config_powerfactory.duracion(Faltan)
+        Avisar(Aviso)
 
     """
     Condiciones Iniciales Eliminar Escenarios de Operación
@@ -116,33 +126,40 @@ def Funcion(Fichero,Lista_Variaciones,Escenarios,Años,Hora,Impresion,Ruta_Pdfs,
 
     """
 
+    Diagramas={}    # objetos de cada diagrama; se buscan una vez por activación del caso de estudio
+
+    def Mostrar_Diagrama(Nombre):
+        if Nombre in Diagramas:
+            Diagramas[Nombre][0].Show()
+            return(Diagramas[Nombre])
+        Grafica=app.GetGraphicsBoard().GetContents(str(Nombre)+'.SetDeskPage')[0]
+        Grafica.Show()
+        Diagrama = app.GetCurrentDiagram() 
+        Layers=Diagrama.GetContents('Layers.IntFolder')[0]
+        for i in Layers.GetContents():
+            if i.GetAttribute('layerId')==43:
+                Nombre_Titulo=i.GetAttribute('loc_name')
+                break
+        Title=Layers.GetContents(Nombre_Titulo + '.IntGrflayer')[0]
+        Configuracion=Diagrama.GetContents('Settings.IntFolder')[0]
+        Titulo=Configuracion.GetContents('*.VisTitle')[0]
+        Diagramas[Nombre]=(Grafica,Title,Titulo.GetAttribute('SetTit'))
+        return(Diagramas[Nombre])
+
+    def Escribir(Objeto,Atributo,Valor):
+        # Cada escritura en un diagrama a la vista obliga a redibujarlo: solo si el valor cambia
+        if getattr(Objeto,Atributo,None)!=Valor:
+            setattr(Objeto,Atributo,Valor)
+
     def Exportar_Imagenes (Texto,Impresion,Hora,Año,Contingencia,\
                            Variacion, Nombre_Escenario):
-        Carpeta_Graficas=app.GetGraphicsBoard() 
         k=1
         for i in Impresion:
-            Grafica=Carpeta_Graficas.GetContents(str(i)+'.SetDeskPage')[0]
-            app.PrintPlain(Grafica)
-            Grafica.Show()
-            Diagrama = app.GetCurrentDiagram() 
-            app.PrintPlain(Diagrama)
-            Layers=Diagrama.GetContents('Layers.IntFolder')[0]
-            Contenido_Layers=Layers.GetContents()
-            for i in Contenido_Layers:
-                Tipo_Layer=i.GetAttribute('layerId')
-                if Tipo_Layer==43:
-                    Nombre_Titulo=i.GetAttribute('loc_name')
-                    break
-            Title=Layers.GetContents(Nombre_Titulo + '.IntGrflayer')[0]
-            Title.iVis=1
-            Configuracion=Diagrama.GetContents('Settings.IntFolder')[0]
-            app.PrintPlain(Configuracion)
-            Titulo=Configuracion.GetContents('*.VisTitle')[0]
-            app.PrintPlain(Titulo)
-            Conf_Titulo=Titulo.GetAttribute('SetTit')
-            Conf_Titulo.anex='Flujo'
+            Grafica,Title,Conf_Titulo=Mostrar_Diagrama(i)
+            Escribir(Title,'iVis',1)
+            Escribir(Conf_Titulo,'anex','Flujo')
             #Conf_Titulo.sub1z='Hora ' + Hora[:-4]
-            Conf_Titulo.sub2z='Año: ' + Año + ' - ' + Nombre_Escenario
+            Escribir(Conf_Titulo,'sub2z','Año: ' + Año + ' - ' + Nombre_Escenario)
             if Contingencia==0:
                 Texto_Contingencia='Sin Contingencia'
             else:
@@ -151,12 +168,11 @@ def Funcion(Fichero,Lista_Variaciones,Escenarios,Años,Hora,Impresion,Ruta_Pdfs,
                 Texto_Proyecto='Sin Proyecto'
             else:
                 Texto_Proyecto='Con Proyecto'
-            Conf_Titulo.sub3z= Texto_Contingencia + ' - ' + Texto_Proyecto
-            app.PrintPlain(Conf_Titulo)
+            Escribir(Conf_Titulo,'sub3z',Texto_Contingencia + ' - ' + Texto_Proyecto)
             ComWr = app.GetFromStudyCase('ComWr')
             ComWr.iopt_rd='pdf'
             ComWr.iopt_savas=0
-            ComWr.f= Ruta_Pdfs +'\ '  + Texto + str(k) +'.pdf'
+            ComWr.f= Ruta_Pdfs +'\\ '  + Texto + str(k) +'.pdf'
             ComWr.Execute()
             k=k+1
 
@@ -193,18 +209,15 @@ def Funcion(Fichero,Lista_Variaciones,Escenarios,Años,Hora,Impresion,Ruta_Pdfs,
                 Lista_Cargabilidades.append(0)
         return(Lista_Cargabilidades) 
 
-    Elementos_Perdidas=[]   # se llena en el primer caso y se reutiliza (los elementos no cambian)
-
     def Definir_Perdidas(red):
         Lista_Nombres_Perdidas=[]
         Lista_Perdidas_2=[]
         Lista_Potencia_Perdidas=[]
         Total_Perdidas=0 
-        if not Elementos_Perdidas:
-            Elementos_Perdidas.extend([app.GetCalcRelevantObjects('*.ElmTr2'),
-                                       app.GetCalcRelevantObjects('*.ElmTr3'),
-                                       app.GetCalcRelevantObjects('*.ElmLne')])
-        Tr2_Calculo, Tr3_Calculo, Lineas_Calculo = Elementos_Perdidas
+        # Se consultan en cada caso: con la variación activa aparecen los elementos del proyecto
+        Tr2_Calculo=app.GetCalcRelevantObjects('*.ElmTr2')
+        Tr3_Calculo=app.GetCalcRelevantObjects('*.ElmTr3')
+        Lineas_Calculo=app.GetCalcRelevantObjects('*.ElmLne')
         for i in Tr3_Calculo:
             if i.GetAttribute('outserv')==0:
                 try:  
@@ -292,6 +305,7 @@ def Funcion(Fichero,Lista_Variaciones,Escenarios,Años,Hora,Impresion,Ruta_Pdfs,
     def Ejecutar_Flujo(Escenarios,Diccionario_Tensiones,Diccionario_Cargabilidades,\
                     Folder_Escenarios,Proyecciones,Tiempo,Nodos,Hora,f,m,Contingencia,\
                         Impresion,Escenarios_Demanda_Hora):  
+        nonlocal Casos_Listos
         for k in Escenarios:
             Reloj=Folder_Escenarios.GetContents('Escenarios' + ' ' + k+'.IntScensched')[0]
             Reloj.Activate()
@@ -305,18 +319,24 @@ def Funcion(Fichero,Lista_Variaciones,Escenarios,Años,Hora,Impresion,Ruta_Pdfs,
                     Texto= Año + i[:-4] + k + 'C' +  str(f) + 'V' + str(m)
                     app.PrintPlain('Estamos corriendo el caso:')
                     app.PrintPlain(Texto)            
+                    Avisar_Caso()
                     Tiempo.cTime=i
-                    Flujo_Carga=app.GetFromStudyCase('ComLdf')
-                    Flujo_Carga.Execute()
-                    Exportar_Imagenes(Texto,Impresion,i,Año,f,\
-                                      m,Nombre_Escenario)
-                    Lista_Tensiones_pu,Lista_Tensiones_V=Tensiones_Nodos(Nodos)
+                    with Etapas.medir('flujos'):
+                        Flujo_Carga=app.GetFromStudyCase('ComLdf')
+                        Flujo_Carga.Execute()
+                    with Etapas.medir('PDF'):
+                        Exportar_Imagenes(Texto,Impresion,i,Año,f,\
+                                          m,Nombre_Escenario)
+                    with Etapas.medir('leer resultados'):
+                        Lista_Tensiones_pu,Lista_Tensiones_V=Tensiones_Nodos(Nodos)
+                        Lista_Cargabilidades=Definir_Cargabilidades(Cargabilidades)
+                        if f==0:
+                            Lista_Perdidas,Lista_Nombres_Perdidas,Lista_Perdidas_2,\
+                                        Lista_Potencia_Perdidas=Definir_Perdidas(red)
+                    Casos_Listos=Casos_Listos+1
                     Diccionario_Tensiones[Texto]=Lista_Tensiones_pu
-                    Lista_Cargabilidades=Definir_Cargabilidades(Cargabilidades)
                     Diccionario_Cargabilidades[Texto]=Lista_Cargabilidades
                     if f==0:
-                        Lista_Perdidas,Lista_Nombres_Perdidas,Lista_Perdidas_2,\
-                                    Lista_Potencia_Perdidas=Definir_Perdidas(red)
                         Diccionario_Perdidas[Texto]=Lista_Perdidas
                         Diccionario_Perdidas_2[Texto + '_Nombre']=Lista_Nombres_Perdidas
                         Diccionario_Perdidas_2[Texto + '_Loss']=Lista_Perdidas_2
@@ -339,15 +359,18 @@ def Funcion(Fichero,Lista_Variaciones,Escenarios,Años,Hora,Impresion,Ruta_Pdfs,
         if Variacion!='Sin Variaciones':
             Variacion.Deactivate()
 
+    Inicio_Casos=time.perf_counter()
     m=0
     for Variacion in Variaciones:
         f=0
         if Variacion != 'Sin Variaciones':
             Variacion.Activate()
         for Contingencia in Contingencias:
-            Caso_Estudio=app.GetActiveStudyCase()
-            Caso_Estudio.Deactivate()
-            Caso_Estudio.Activate()
+            with Etapas.medir('activar el caso de estudio'):
+                Caso_Estudio=app.GetActiveStudyCase()
+                Caso_Estudio.Deactivate()
+                Caso_Estudio.Activate()
+            Diagramas.clear()
             Diccionario_Tensiones,Diccionario_Cargabilidades,Diccionario_Perdidas,\
             Diccionario_Tensiones_2,Diccionario_Cargabilidades_2,Diccionario_Perdidas_2 \
                 = Ejecutar_Flujo (Escenarios,Diccionario_Tensiones,Diccionario_Cargabilidades,\
@@ -424,22 +447,15 @@ def Funcion(Fichero,Lista_Variaciones,Escenarios,Años,Hora,Impresion,Ruta_Pdfs,
 
     app.PrintPlain('Exportando datos a Excel')
 
-    with pd.ExcelWriter(Ruta_Excel +'\Flujo Carga.xlsx') as writer:
-        Resultados_Cargabilidades.to_excel(writer, index=False, sheet_name='Cargabilidades')
-        Resultados_Tensiones.to_excel(writer, index=False, sheet_name='Tensiones')
-        Resultados_Cargabilidades_2.to_excel(writer, index=False, sheet_name='Cargabilidades_2')
-        k=0
-        for i in Resultados_Tensiones_2:
-            Titulo=Titulos_Tensiones[k]
-            i.to_excel(writer, index=False, sheet_name='Tensiones_' + Titulo)
-            k=k+1
-        
-        Resultados_Perdidas.to_excel(writer, index=False, sheet_name='Perdidas')
-        k=0
-        for i in Resultados_Perdidas_2:
-            Titulo=Titulos_Perdidas[k]
-            i.to_excel(writer, index=False, sheet_name='Perdidas_' + Titulo)
-            k=k+1
+    Avisar('Flujo de carga: guardando el Excel')
+    Hojas=[('Cargabilidades',Resultados_Cargabilidades),('Tensiones',Resultados_Tensiones),\
+           ('Cargabilidades_2',Resultados_Cargabilidades_2)]
+    Hojas+=[('Tensiones_' + Titulo,i) for Titulo,i in zip(Titulos_Tensiones,Resultados_Tensiones_2)]
+    Hojas+=[('Perdidas',Resultados_Perdidas)]
+    Hojas+=[('Perdidas_' + Titulo,i) for Titulo,i in zip(Titulos_Perdidas,Resultados_Perdidas_2)]
+    with Etapas.medir('Excel'):
+        Ruta=guardar_hojas(Ruta_Excel +'\\Flujo Carga.xlsx',Hojas)
 
     app.PrintPlain('Resultados Exportados')   
+    return('Excel: %s. Tiempos de los %d casos: %s' % (os.path.basename(Ruta),Total_Casos,Etapas))
 

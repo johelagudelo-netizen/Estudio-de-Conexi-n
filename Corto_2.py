@@ -180,46 +180,46 @@ def Funcion(Pt_Cabecera,Pt_Curva_PGF, Lista_Cortos,Delta_Fase,Delta_Tierra):
         for Nodo in Nodos:
             df[Nombre_Nodo + '_DEG_A']*np.pi / 180
 
-    for Resistencia in Resistencias:
-        for k in range(3):
-            Falla=Fallas[k]
-            Tipo=Tipo_Corto[k]
-            Diccionario_Corrientes_Cabecera['Tipo'].append(Tipo)
-            Diccionario_Corrientes_Cabecera['Resistencia'].append(Resistencia)
-            for Nodo in Nodos:
-                Tension_Nodo=Nodo.GetAttribute('uknom')
-                Relacion=Tension_OR/Tension_Nodo
-                R_Falla=float(Resistencia)/(Relacion**2)
-                Nombre_Nodo=Nodo.GetAttribute('loc_name')  
-                Clave= Nombre_Nodo + '_' + Falla + '_' + str(Resistencia)
-                Corto=app.GetFromStudyCase('ComShc')
-                Corto.iopt_mde=1
-                Corto.iopt_cur=0
-                Corto.iopt_shc=Tipo
-                Corto.Rf=float(R_Falla)
-                app.PrintPlain(Corto.iopt_shc)
-                Corto.iopt_allbus=0
-                Corto.shcobj=Nodo
-                Corto.Execute()
-                Lista_Ikss_Cabecera,Lista_Ikss_PGF,Lista_Phii_Cabecera,Lista_Phii_PGF,\
-                Lista_Tensiones_Cabecera,Lista_Tensiones_PGF=Resultados_Corto(Pt_Cabecera,Pt_Curva_PGF,Tipo)
-                Diccionario_Corrientes_Cabecera[Nombre_Nodo + '_MAG_A'].append(Lista_Ikss_Cabecera[0])
-                Diccionario_Corrientes_Cabecera[Nombre_Nodo + '_MAG_B'].append(Lista_Ikss_Cabecera[1])
-                Diccionario_Corrientes_Cabecera[Nombre_Nodo + '_MAG_C'].append(Lista_Ikss_Cabecera[2])
-                Diccionario_Corrientes_PGF[Nombre_Nodo + '_MAG_A'].append(Lista_Ikss_PGF[0])
-                Diccionario_Corrientes_PGF[Nombre_Nodo + '_MAG_B'].append(Lista_Ikss_PGF[1])
-                Diccionario_Corrientes_PGF[Nombre_Nodo + '_MAG_C'].append(Lista_Ikss_PGF[2])
-                Diccionario_Corrientes_Cabecera[Nombre_Nodo + '_DEG_A'].append(Lista_Phii_Cabecera[0])
-                Diccionario_Corrientes_Cabecera[Nombre_Nodo + '_DEG_B'].append(Lista_Phii_Cabecera[1])
-                Diccionario_Corrientes_Cabecera[Nombre_Nodo + '_DEG_C'].append(Lista_Phii_Cabecera[2])
-                Diccionario_Corrientes_PGF[Nombre_Nodo + '_DEG_A'].append(Lista_Phii_PGF[0])
-                Diccionario_Corrientes_PGF[Nombre_Nodo + '_DEG_B'].append(Lista_Phii_PGF[1])
-                Diccionario_Corrientes_PGF[Nombre_Nodo + '_DEG_C'].append(Lista_Phii_PGF[2])
-                Diccionario_Tensiones_PGF[Nombre_Nodo + '_Tension_A'].append(Lista_Tensiones_PGF[0])
-                Diccionario_Tensiones_PGF[Nombre_Nodo + '_Tension_B'].append(Lista_Tensiones_PGF[1])
-                Diccionario_Tensiones_PGF[Nombre_Nodo + '_Tension_C'].append(Lista_Tensiones_PGF[2])
-                Diccionario_Tensiones_PGF[Nombre_Nodo + '_Tension_N'].append(Lista_Tensiones_PGF[3])
-            
+    with config_powerfactory.modo_rapido(app):      # aquí no se exportan diagramas
+        for Resistencia in Resistencias:
+            for k in range(3):
+                Falla=Fallas[k]
+                Tipo=Tipo_Corto[k]
+                Diccionario_Corrientes_Cabecera['Tipo'].append(Tipo)
+                Diccionario_Corrientes_Cabecera['Resistencia'].append(Resistencia)
+                for Nodo in Nodos:
+                    Tension_Nodo=Nodo.GetAttribute('uknom')
+                    Relacion=Tension_OR/Tension_Nodo
+                    R_Falla=float(Resistencia)/(Relacion**2)
+                    Nombre_Nodo=Nodo.GetAttribute('loc_name')  
+                    Clave= Nombre_Nodo + '_' + Falla + '_' + str(Resistencia)
+                    Corto=app.GetFromStudyCase('ComShc')
+                    Corto.iopt_mde=1
+                    Corto.iopt_cur=0
+                    Corto.iopt_shc=Tipo
+                    Corto.Rf=float(R_Falla)
+                    Corto.iopt_allbus=0
+                    Corto.shcobj=Nodo
+                    Corto.Execute()
+                    Lista_Ikss_Cabecera,Lista_Ikss_PGF,Lista_Phii_Cabecera,Lista_Phii_PGF,\
+                    Lista_Tensiones_Cabecera,Lista_Tensiones_PGF=Resultados_Corto(Pt_Cabecera,Pt_Curva_PGF,Tipo)
+                    Diccionario_Corrientes_Cabecera[Nombre_Nodo + '_MAG_A'].append(Lista_Ikss_Cabecera[0])
+                    Diccionario_Corrientes_Cabecera[Nombre_Nodo + '_MAG_B'].append(Lista_Ikss_Cabecera[1])
+                    Diccionario_Corrientes_Cabecera[Nombre_Nodo + '_MAG_C'].append(Lista_Ikss_Cabecera[2])
+                    Diccionario_Corrientes_PGF[Nombre_Nodo + '_MAG_A'].append(Lista_Ikss_PGF[0])
+                    Diccionario_Corrientes_PGF[Nombre_Nodo + '_MAG_B'].append(Lista_Ikss_PGF[1])
+                    Diccionario_Corrientes_PGF[Nombre_Nodo + '_MAG_C'].append(Lista_Ikss_PGF[2])
+                    Diccionario_Corrientes_Cabecera[Nombre_Nodo + '_DEG_A'].append(Lista_Phii_Cabecera[0])
+                    Diccionario_Corrientes_Cabecera[Nombre_Nodo + '_DEG_B'].append(Lista_Phii_Cabecera[1])
+                    Diccionario_Corrientes_Cabecera[Nombre_Nodo + '_DEG_C'].append(Lista_Phii_Cabecera[2])
+                    Diccionario_Corrientes_PGF[Nombre_Nodo + '_DEG_A'].append(Lista_Phii_PGF[0])
+                    Diccionario_Corrientes_PGF[Nombre_Nodo + '_DEG_B'].append(Lista_Phii_PGF[1])
+                    Diccionario_Corrientes_PGF[Nombre_Nodo + '_DEG_C'].append(Lista_Phii_PGF[2])
+                    Diccionario_Tensiones_PGF[Nombre_Nodo + '_Tension_A'].append(Lista_Tensiones_PGF[0])
+                    Diccionario_Tensiones_PGF[Nombre_Nodo + '_Tension_B'].append(Lista_Tensiones_PGF[1])
+                    Diccionario_Tensiones_PGF[Nombre_Nodo + '_Tension_C'].append(Lista_Tensiones_PGF[2])
+                    Diccionario_Tensiones_PGF[Nombre_Nodo + '_Tension_N'].append(Lista_Tensiones_PGF[3])
+
     df_Cabecera = pd.DataFrame(Diccionario_Corrientes_Cabecera)
     df_PGF = pd.DataFrame(Diccionario_Corrientes_PGF)
     df_PGF_Tensiones = pd.DataFrame(Diccionario_Tensiones_PGF)
