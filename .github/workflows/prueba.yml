@@ -5,6 +5,30 @@ permissions:
 env:
   PYTHONUTF8: 1
 jobs:
+  ventana:
+    if: github.actor != 'github-actions[bot]'
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with: {python-version: '3.11', cache: pip}
+      - name: Preparar
+        shell: bash
+        run: |
+          pip install -q -r requirements.txt
+          python pruebas/red_ficticia.py ficticia.xlsx
+      - name: Ventana de PowerFactory
+        run: python pruebas/ventana_pf.py
+      - name: Clics impacientes
+        if: always()
+        run: python pruebas/clics.py
+      - name: Guardar las capturas
+        if: always()
+        shell: bash
+        run: |
+          git config user.name "github-actions[bot]"; git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -f resultados/*.png && git commit -q -m "Captura con la ventana de PowerFactory" && git pull -q --rebase && git push -q
   recorrido:
     if: github.actor != 'github-actions[bot]'
     runs-on: windows-latest
