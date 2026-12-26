@@ -1,3 +1,4 @@
+import contextlib
 import functools
 import os
 import sys
@@ -85,17 +86,17 @@ def con_aviso(proceso):
         def ejecutar(self):
             from config_powerfactory import duracion
             self.avisar(proceso + '...')
+            texto = proceso + ': no se pudo completar'
             inicio = time.perf_counter()
-            try:
-                detalle = metodo(self)
-            except Exception:
-                self.avisar(proceso + ': no se pudo completar')
-                raise
-            texto = '%s: terminado en %s' % (proceso, duracion(time.perf_counter() - inicio))
-            if detalle:
-                texto += '. ' + detalle
-            self.avisar(texto)
-            anotar(texto)
+            with self.sin_clics():
+                try:
+                    detalle = metodo(self)
+                    texto = '%s: terminado en %s' % (proceso, duracion(time.perf_counter() - inicio))
+                    if detalle:
+                        texto += '. ' + detalle
+                finally:
+                    self.avisar(texto)
+                    anotar(texto)
         return ejecutar
     return decorador
 
@@ -271,6 +272,30 @@ class App:
         self.Estado.set(texto)
         self.root.update_idletasks()
 
+    @contextlib.contextmanager
+    def sin_clics(self):
+        """Las ventanas no aceptan clics mientras trabaja un proceso. Si los aceptaran quedarían en cola:
+        volver a pulsar "Construir Red" por impaciencia construiría la red dos veces."""
+        if sys.platform != 'win32':
+            yield
+            return
+        from ctypes import windll, wintypes
+
+        def habilitar(si):
+            for ventana in [self.root, *self.root.winfo_children()]:
+                if isinstance(ventana, (tk.Tk, tk.Toplevel)):
+                    windll.user32.EnableWindow(wintypes.HWND(int(ventana.wm_frame(), 16)), si)
+
+        habilitar(False)
+        try:
+            yield
+        finally:
+            try:
+                self.root.update()      # saca de la cola los clics hechos mientras tanto
+                habilitar(True)
+            except tk.TclError:
+                pass                    # se cerró el programa
+
     def GButton_Mod_Prot_command(self):
         print("Hola Mundo")
         self.open_Cordinacion_window()
@@ -301,7 +326,6 @@ class App:
         if Valor !=None:
             messagebox.showinfo('Proyecto Activo', ' Puede empezar a crear la red en el proyecto Activo')
             self.Construir_Red()
-            self.GCheckBox_2.invoke()
         else:
             messagebox.showinfo('Proyecto Activo', ' Active un proyecto para crear la Red')
 
@@ -329,6 +353,7 @@ class App:
             with Etapas.medir('cargas'):
                 import Cargas
                 Sin_Conectar=Cargas.Funcion(self.Nombre_Fichero)
+        self.GCheckBox_2.invoke()
         Detalle='Tiempos: ' + str(Etapas)
         if Sin_Conectar:
             Detalle=Detalle + '. ATENCIÓN: %d cargas sin conectar (su nodo es un número o no existe)' % Sin_Conectar

@@ -28,5 +28,8 @@ a = Analysis(
         'matplotlib.pyplot', 'matplotlib.tests', 'numpy.f2py', 'pandas.tests', 'PIL.ImageQt', 'setuptools', 'pip',
     ],
 )
+# Windows 10 y 11 ya traen estas DLL: así no conviven dos copias distintas junto a PowerFactory
+a.binaries = [b for b in a.binaries if not b[0].lower().startswith(('ucrtbase', 'api-ms-win-'))]
+
 exe = EXE(PYZ(a.pure), a.scripts, exclude_binaries=True, name='AplicativoEDC', console=False, upx=False)
 coll = COLLECT(exe, a.binaries, a.datas, name='AplicativoEDC', upx=False)
