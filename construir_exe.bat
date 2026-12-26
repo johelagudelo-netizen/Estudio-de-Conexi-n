@@ -1,5 +1,5 @@
 @echo off
-rem Genera dist\AplicativoEDC\AplicativoEDC.exe (modo carpeta: abre mucho mas rapido que un solo archivo).
+rem Genera dist\AplicativoEDC\AplicativoEDC.exe y, si Inno Setup esta instalado, el instalador de un solo archivo.
 rem Requisito: Python 3.11 instalado (debe existir en <instalacion de PowerFactory>\Python\3.11).
 setlocal
 cd /d "%~dp0"
@@ -9,19 +9,20 @@ if not exist .venv-build (
 )
 call .venv-build\Scripts\activate.bat || goto :error
 python -m pip install --upgrade pip || goto :error
-pip install -r requirements.txt pyinstaller || goto :error
-
-rem powerfactory.pyd NO se empaqueta: se carga en tiempo de ejecucion desde la instalacion de DIgSILENT.
-pyinstaller --noconfirm --clean --onedir --name AplicativoEDC ^
-    --hidden-import openpyxl ^
-    --hidden-import matplotlib.backends.backend_tkagg ^
-    --collect-data pyproj ^
-    --exclude-module powerfactory ^
-    Aplicacion_Principal.py || goto :error
+pip install -r requirements.txt || goto :error
+pyinstaller --noconfirm --clean AplicativoEDC.spec || goto :error
 
 echo.
 echo Listo: dist\AplicativoEDC\AplicativoEDC.exe
-echo Copie TODA la carpeta dist\AplicativoEDC para distribuirlo.
+echo Para llevarlo a otro equipo copie TODA la carpeta dist\AplicativoEDC.
+
+for %%I in ("%ProgramFiles%\Inno Setup 7\ISCC.exe" "%ProgramFiles(x86)%\Inno Setup 6\ISCC.exe") do (
+    if exist %%I (
+        %%I /Q instalador.iss || goto :error
+        echo Instalador: dist\Instalar_AplicativoEDC.exe
+        goto :fin
+    )
+)
 goto :fin
 
 :error
