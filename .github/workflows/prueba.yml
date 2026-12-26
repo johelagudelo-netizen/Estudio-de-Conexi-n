@@ -2,6 +2,8 @@ name: Prueba completa en Windows (temporal)
 on: push
 permissions:
   contents: write
+env:
+  PYTHONUTF8: 1
 jobs:
   recorrido:
     if: github.actor != 'github-actions[bot]'
@@ -15,27 +17,29 @@ jobs:
       - name: Preparar
         shell: bash
         run: |
-          git worktree add original origin/limpio && git worktree add viejo 6d9d943
+          git worktree add original origin/limpio
           pip install -q -r requirements.txt sympy
           python pruebas/red_ficticia.py ficticia.xlsx
-      - name: Construir los dos .exe y recorrer el original
+      - name: Construir el .exe y recorrer el original
         shell: bash
         run: |
           pyinstaller --noconfirm --clean --log-level ERROR AplicativoEDC.spec & A=$!
-          (cd viejo && pyinstaller --noconfirm --clean --log-level ERROR --onedir --name AplicativoEDC --hidden-import openpyxl --hidden-import matplotlib.backends.backend_tkagg --collect-data pyproj --exclude-module powerfactory Aplicacion_Principal.py) & B=$!
           python pruebas/recorrido.py original & C=$!
-          wait $A; wait $B; wait $C
+          wait $A; wait $C
           T() { du -sm "$1" | cut -f1; }
-          echo "::notice title=Carpetas::nuevo $(T dist/AplicativoEDC) MB, anterior $(T viejo/dist/AplicativoEDC) MB%0ADLL sueltas nuevo: $(cd dist/AplicativoEDC/_internal && ls *.dll *.DLL 2>/dev/null | sort -u | tr '\n' ' ')%0ADLL sueltas anterior: $(cd viejo/dist/AplicativoEDC/_internal && ls *.dll *.DLL 2>/dev/null | sort -u | tr '\n' ' ')"
+          echo "::notice title=Carpeta::$(T dist/AplicativoEDC) MB, $(find dist/AplicativoEDC -type f | wc -l) archivos%0ADLL sueltas: $(cd dist/AplicativoEDC/_internal && ls *.dll *.DLL 2>/dev/null | sort -u | tr '\n' ' ')"
+      - name: Clics impacientes
+        run: python pruebas/clics.py
+      - name: PowerFactory ocupado
+        if: always()
+        run: python pruebas/ocupado.py
       - name: .exe nuevo
+        if: always()
         run: python pruebas/recorrido.py nuevo
-      - name: .exe anterior
-        run: python pruebas/recorrido.py viejo
       - name: Comparar con el original
         shell: bash
         run: |
           echo "::notice title=Original contra .exe nuevo::$(PYTHONUTF8=1 python pruebas/cmp_salidas.py resultados/original resultados/exe 2>&1 | tail -3 | tr '\n' ' ')"
-          echo "::notice title=Original contra .exe anterior::$(PYTHONUTF8=1 python pruebas/cmp_salidas.py resultados/original resultados/viejo1 2>&1 | tail -3 | tr '\n' ' ')"
       - name: Guardar las capturas
         if: always()
         shell: bash
